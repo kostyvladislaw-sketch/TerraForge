@@ -11,7 +11,8 @@ namespace TerraClone
     {
         Air = 0, Dirt = 1, Grass = 2, Stone = 3, Wood = 4,
         Leaves = 5, Sand = 6, Coal = 7, Iron = 8, Gold = 9,
-        Torch = 10, Planks = 11, Stick = 12
+        Torch = 10, Planks = 11, Stick = 12,
+        Snow = 13, Crystal = 14
     }
 
     public enum ToolType { Hand = 0, Pickaxe = 1 }
@@ -68,8 +69,9 @@ namespace TerraClone
     public class GameForm : Form
     {
         const int TILE = 32;
-        const int WORLD_W = 400;
-        const int WORLD_H = 150;
+        const int WORLD_W = 800;
+        const int WORLD_H = 300;
+        const float uiScale = 1.5f;
         const float DAY_LENGTH = 240f;
         const float MAX_MINE_RANGE = 5.5f;
 
@@ -190,7 +192,7 @@ namespace TerraClone
         public GameForm()
         {
             Text = "TerraForge — 2D Sandbox";
-            ClientSize = new Size(1280, 720);
+            ClientSize = new Size(1920, 1080);
             DoubleBuffered = true;
             KeyPreview = true;
 
@@ -256,6 +258,11 @@ namespace TerraClone
         }
 
         int Q => (int)graphicsQuality;
+        int LogicalW => (int)(ClientSize.Width / uiScale);
+        int LogicalH => (int)(ClientSize.Height / uiScale);
+
+        Point LogicalPoint(Point p) => new Point((int)(p.X / uiScale), (int)(p.Y / uiScale));
+        Point LogicalMouse() => LogicalPoint(PointToClient(MousePosition));
         bool UseParticles => Q >= 2;
         bool UseClouds => Q >= 1;
         bool UseStars => Q >= 2;
@@ -355,11 +362,29 @@ namespace TerraClone
                 resultCount = 1,
                 name = "Уголь из камня"
             });
+
+            recipes.Add(new Recipe
+            {
+                needs = new[] { Block.Crystal },
+                counts = new[] { 4 },
+                resultBlock = Block.Gold,
+                resultCount = 1,
+                name = "Золото из кристаллов"
+            });
+
+            recipes.Add(new Recipe
+            {
+                needs = new[] { Block.Crystal },
+                counts = new[] { 2 },
+                resultBlock = Block.Iron,
+                resultCount = 1,
+                name = "Железо из кристаллов"
+            });
         }
 
         void LayoutAll()
         {
-            int W = ClientSize.Width, H = ClientSize.Height;
+            int W = LogicalW, H = LogicalH;
 
             int cx = W / 2;
             int bw = 280, bh = 64, gap = 16;
@@ -430,6 +455,8 @@ namespace TerraClone
             RegisterFromFileOrMake(Block.Torch, Path.Combine(assets, "torch.png"), MakeTorchTexture);
             RegisterFromFileOrMake(Block.Planks, Path.Combine(assets, "planks.png"), MakePlanksTexture);
             RegisterFromFileOrMake(Block.Stick, Path.Combine(assets, "stick.png"), MakeStickTexture);
+            RegisterFromFileOrMake(Block.Snow, Path.Combine(assets, "snow.png"), () => MakeNoisyTexture(Color.FromArgb(240, 245, 250), Color.FromArgb(210, 220, 235), 71));
+            RegisterFromFileOrMake(Block.Crystal, Path.Combine(assets, "crystal.png"), () => MakeOreTexture(Color.FromArgb(180, 120, 240), 61));
 
             string sheetPath = Path.Combine(assets, "zombies.png");
             if (File.Exists(sheetPath))
@@ -716,6 +743,8 @@ namespace TerraClone
                 case Block.Iron: return 1.7f;
                 case Block.Gold: return 2.2f;
                 case Block.Torch: return 0.15f;
+                case Block.Snow: return 0.4f;
+                case Block.Crystal: return 2.5f;
                 default: return 1f;
             }
         }
@@ -748,6 +777,7 @@ namespace TerraClone
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            Point lp = LogicalPoint(e.Location);
             if (state == GameState.Playing)
             {
                 if (e.Button == MouseButtons.Left) leftDown = true;
@@ -757,20 +787,20 @@ namespace TerraClone
             {
                 if (e.Button == MouseButtons.Left)
                 {
-                    if (btnPlay.Contains(e.Location)) state = GameState.Playing;
-                    else if (btnSettings.Contains(e.Location)) { settingsReturnState = GameState.Menu; state = GameState.Settings; }
-                    else if (btnQuit.Contains(e.Location)) Application.Exit();
+                    if (btnPlay.Contains(lp)) state = GameState.Playing;
+                    else if (btnSettings.Contains(lp)) { settingsReturnState = GameState.Menu; state = GameState.Settings; }
+                    else if (btnQuit.Contains(lp)) Application.Exit();
                 }
             }
             else if (state == GameState.Settings)
             {
                 if (e.Button == MouseButtons.Left)
                 {
-                    if (btnBack.Contains(e.Location)) { SaveSettings(); state = settingsReturnState; }
-                    else if (btnFpsToggle.Contains(e.Location)) { settingShowFps = !settingShowFps; SaveSettings(); }
-                    else if (btnGraphicsMinus.Contains(e.Location)) ChangeGraphics(-1);
-                    else if (btnGraphicsPlus.Contains(e.Location)) ChangeGraphics(+1);
-                    else if (btnInvMainMenu.Contains(e.Location) && settingsReturnState == GameState.Inventory)
+                    if (btnBack.Contains(lp)) { SaveSettings(); state = settingsReturnState; }
+                    else if (btnFpsToggle.Contains(lp)) { settingShowFps = !settingShowFps; SaveSettings(); }
+                    else if (btnGraphicsMinus.Contains(lp)) ChangeGraphics(-1);
+                    else if (btnGraphicsPlus.Contains(lp)) ChangeGraphics(+1);
+                    else if (btnInvMainMenu.Contains(lp) && settingsReturnState == GameState.Inventory)
                         state = GameState.Menu;
                 }
             }
@@ -778,12 +808,12 @@ namespace TerraClone
             {
                 if (e.Button == MouseButtons.Left)
                 {
-                    if (btnInvSettings.Contains(e.Location)) { DropHeld(); settingsReturnState = GameState.Inventory; state = GameState.Settings; return; }
-                    if (btnInvMainMenu.Contains(e.Location)) { DropHeld(); state = GameState.Menu; return; }
-                    HandleInventoryClick(e.Location);
+                    if (btnInvSettings.Contains(lp)) { DropHeld(); settingsReturnState = GameState.Inventory; state = GameState.Settings; return; }
+                    if (btnInvMainMenu.Contains(lp)) { DropHeld(); state = GameState.Menu; return; }
+                    HandleInventoryClick(lp);
                 }
                 else if (e.Button == MouseButtons.Right)
-                    HandleInventoryRightClick(e.Location);
+                    HandleInventoryRightClick(lp);
             }
             base.OnMouseDown(e);
         }
@@ -1042,10 +1072,17 @@ namespace TerraClone
             world = new Block[WORLD_W, WORLD_H];
             int[] surface = new int[WORLD_W];
 
+            Block[] surfaceKind = new Block[WORLD_W];
             for (int x = 0; x < WORLD_W; x++)
             {
                 float n = Fbm1D(x * 0.025f);
-                surface[x] = (int)(WORLD_H * 0.35f + n * 25 - 12);
+                float biome = Fbm1D(x * 0.006f + 50f);
+                float heightBoost;
+                if (biome < 0.25f) { surfaceKind[x] = Block.Snow; heightBoost = -5f; }
+                else if (biome < 0.45f) { surfaceKind[x] = Block.Stone; heightBoost = -15f; }
+                else if (biome < 0.65f) { surfaceKind[x] = Block.Sand; heightBoost = 8f; }
+                else { surfaceKind[x] = Block.Grass; heightBoost = 0f; }
+                surface[x] = Clamp((int)(WORLD_H * 0.35f + n * 25 - 12 + heightBoost), 12, WORLD_H - 30);
             }
 
             for (int pass = 0; pass < 3; pass++)
@@ -1057,11 +1094,13 @@ namespace TerraClone
             for (int x = 0; x < WORLD_W; x++)
             {
                 int s = surface[x];
+                Block kind = surfaceKind[x];
+                Block subSoil = (kind == Block.Grass || kind == Block.Snow) ? Block.Dirt : kind;
                 for (int y = 0; y < WORLD_H; y++)
                 {
                     if (y < s) continue;
-                    else if (y == s) world[x, y] = Block.Grass;
-                    else if (y < s + 5) world[x, y] = Block.Dirt;
+                    else if (y == s) world[x, y] = kind;
+                    else if (y < s + 5) world[x, y] = subSoil;
                     else
                     {
                         float cave = Fbm2D(x * 0.07f, y * 0.07f);
@@ -1070,7 +1109,8 @@ namespace TerraClone
                         {
                             world[x, y] = Block.Stone;
                             float ore = Hash(x / 3, y / 3);
-                            if (ore > 0.98f && y > s + 15) world[x, y] = Block.Gold;
+                            if (ore > 0.995f && y > s + 40) world[x, y] = Block.Crystal;
+                            else if (ore > 0.98f && y > s + 15) world[x, y] = Block.Gold;
                             else if (ore > 0.95f && y > s + 10) world[x, y] = Block.Iron;
                             else if (ore > 0.90f && y > s + 5) world[x, y] = Block.Coal;
                         }
@@ -1081,7 +1121,7 @@ namespace TerraClone
             for (int x = 3; x < WORLD_W - 3; x++)
             {
                 if (world[x, surface[x]] != Block.Grass) continue;
-                if (Hash(x, 999) < 0.90f) continue;
+                if (Hash(x, 999) < 0.88f) continue;
                 GrowTree(x, surface[x]);
             }
             RemoveDisconnectedLeaves();
@@ -1178,7 +1218,7 @@ namespace TerraClone
             floatingText = text;
             floatingTextColor = color;
             floatingTextTimer = 1.2f;
-            floatingTextY = ClientSize.Height * 0.42f;
+            floatingTextY = LogicalH * 0.42f;
         }
 
         // ================= ЦИКЛ =================
@@ -1276,8 +1316,8 @@ namespace TerraClone
             if (playerHP <= 0) SpawnPlayer();
             UpdateParticles(dt);
 
-            camX = player.X + Player.W / 2f - ClientSize.Width / 2f;
-            camY = player.Y + Player.H / 2f - ClientSize.Height / 2f;
+            camX = player.X + Player.W / 2f - LogicalW / 2f;
+            camY = player.Y + Player.H / 2f - LogicalH / 2f;
 
             HandleMouse(dt);
             Invalidate();
@@ -1295,7 +1335,7 @@ namespace TerraClone
             if (particleTimer <= 0f && particles.Count < MaxParticles)
             {
                 particleTimer = Q >= 4 ? 0.05f : 0.12f;
-                float px = camX + (float)rnd.NextDouble() * ClientSize.Width;
+                float px = camX + (float)rnd.NextDouble() * LogicalW;
                 int tx = (int)(px / TILE);
                 if (tx >= 0 && tx < WORLD_W)
                 {
@@ -1326,7 +1366,7 @@ namespace TerraClone
 
         void UpdateMenuHover()
         {
-            Point mp = PointToClient(MousePosition);
+            Point mp = LogicalMouse();
             if (state == GameState.Menu)
             {
                 hoverPlay = btnPlay.Contains(mp);
@@ -1345,7 +1385,7 @@ namespace TerraClone
 
         void UpdateInventoryHover()
         {
-            Point mp = PointToClient(MousePosition);
+            Point mp = LogicalMouse();
             hoverInvSettings = btnInvSettings.Contains(mp);
             hoverInvMainMenu = btnInvMainMenu.Contains(mp);
         }
@@ -1416,12 +1456,12 @@ namespace TerraClone
             float tod = GetTimeOfDay();
             float light = GetLightLevel(tod);
 
-            if (light < 0.35f && mobs.Count < 5)
+            if (light < 0.35f && mobs.Count < 10)
             {
                 mobSpawnTimer -= dt;
                 if (mobSpawnTimer <= 0)
                 {
-                    mobSpawnTimer = 4f + (float)rnd.NextDouble() * 4f;
+                    mobSpawnTimer = 3f + (float)rnd.NextDouble() * 3f;
                     int side = rnd.Next(2) == 0 ? -1 : 1;
                     int worldTileX = (int)((player.X + Player.W / 2) / TILE) + side * (15 + rnd.Next(15));
                     if (worldTileX > 3 && worldTileX < WORLD_W - 3)
@@ -1529,12 +1569,12 @@ namespace TerraClone
             float tod = GetTimeOfDay();
             float light = GetLightLevel(tod);
 
-            if (light < 0.35f && zombies.Count < 6)
+            if (light < 0.35f && zombies.Count < 14)
             {
                 zombieSpawnTimer -= dt;
                 if (zombieSpawnTimer <= 0)
                 {
-                    zombieSpawnTimer = 5f + (float)rnd.NextDouble() * 4f;
+                    zombieSpawnTimer = 4f + (float)rnd.NextDouble() * 3f;
                     int side = rnd.Next(2) == 0 ? -1 : 1;
                     int worldTileX = (int)((player.X + Player.W / 2) / TILE) + side * (18 + rnd.Next(18));
                     if (worldTileX > 3 && worldTileX < WORLD_W - 3)
@@ -1676,7 +1716,7 @@ namespace TerraClone
 
         void HandleMouse(float dt)
         {
-            Point mp = PointToClient(MousePosition);
+            Point mp = LogicalMouse();
             float wmx = mp.X + camX;
             float wmy = mp.Y + camY;
 
@@ -1789,6 +1829,7 @@ namespace TerraClone
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
+            g.ScaleTransform(uiScale, uiScale);
             g.InterpolationMode = UseHighQualityInterp ? InterpolationMode.HighQualityBicubic : InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = PixelOffsetMode.Half;
             g.SmoothingMode = SmoothingMode.None;
@@ -1796,7 +1837,7 @@ namespace TerraClone
             if (state == GameState.Menu) { DrawMainMenu(g); return; }
             if (state == GameState.Settings) { DrawSettings(g); return; }
 
-            int W = ClientSize.Width, H = ClientSize.Height;
+            int W = LogicalW, H = LogicalH;
             float t = (float)(DateTime.Now - startTime).TotalSeconds;
             float tod = GetTimeOfDay();
             float light = GetLightLevel(tod);
@@ -1964,7 +2005,7 @@ namespace TerraClone
             foreach (var z in zombies) DrawZombie(g, z);
             DrawPlayer(g);
 
-            Point mp = PointToClient(MousePosition);
+            Point mp = LogicalMouse();
             int tx = (int)((mp.X + camX) / TILE);
             int ty = (int)((mp.Y + camY) / TILE);
             int cxr = tx * TILE - camXi;
@@ -2020,7 +2061,7 @@ namespace TerraClone
             using (var sf = new StringFormat { Alignment = StringAlignment.Center })
             using (var f = new Font("Segoe UI", 20, FontStyle.Bold, GraphicsUnit.Pixel))
             {
-                g.DrawString(floatingText, f, b, ClientSize.Width / 2f, floatingTextY, sf);
+                g.DrawString(floatingText, f, b, LogicalW / 2f, floatingTextY, sf);
             }
         }
 
@@ -2045,7 +2086,7 @@ namespace TerraClone
 
         void DrawInventory(Graphics g)
         {
-            int W = ClientSize.Width, H = ClientSize.Height;
+            int W = LogicalW, H = LogicalH;
 
             using (var dim = new SolidBrush(Color.FromArgb(150, 0, 0, 0)))
                 g.FillRectangle(dim, 0, 0, W, H);
@@ -2110,7 +2151,7 @@ namespace TerraClone
 
             if (heldSlot != null)
             {
-                Point mp = PointToClient(MousePosition);
+                Point mp = LogicalMouse();
                 if (heldSlot.tool == ToolType.Pickaxe)
                     DrawPickaxeIcon(g, mp.X + 4, mp.Y + 4, 40);
                 else if (heldSlot.IsBlock() && texVariants.ContainsKey(heldSlot.block))
@@ -2164,6 +2205,8 @@ namespace TerraClone
                 case Block.Iron: return "Железо";
                 case Block.Gold: return "Золото";
                 case Block.Torch: return "Факел";
+                case Block.Snow: return "Снег";
+                case Block.Crystal: return "Кристалл";
                 default: return b.ToString();
             }
         }
@@ -2282,7 +2325,7 @@ namespace TerraClone
 
         void DrawMainMenu(Graphics g)
         {
-            int W = ClientSize.Width, H = ClientSize.Height;
+            int W = LogicalW, H = LogicalH;
             titlePulse += 0.04f;
 
             using (var sky = new LinearGradientBrush(
@@ -2364,7 +2407,7 @@ namespace TerraClone
             using (var verFont = new Font("Segoe UI", 12, FontStyle.Regular))
             using (var verBrush = new SolidBrush(Color.FromArgb(160, 200, 210, 230)))
             {
-                g.DrawString("v2.0  •  Крафт  •  Доски & Палки  •  Улучшенная графика", verFont, verBrush, 20, H - 32);
+                g.DrawString("v3.0  •  Мир 800×300  •  Биомы  •  Кристаллы", verFont, verBrush, 20, H - 32);
                 g.DrawString("WASD + Мышь", verFont, verBrush, W - 140, H - 32);
             }
         }
@@ -2401,7 +2444,7 @@ namespace TerraClone
 
         void DrawSettings(Graphics g)
         {
-            int W = ClientSize.Width, H = ClientSize.Height;
+            int W = LogicalW, H = LogicalH;
             using (var bg = new LinearGradientBrush(new Rectangle(0, 0, W, H),
                 Color.FromArgb(15, 20, 40), Color.FromArgb(40, 70, 120), 90f))
                 g.FillRectangle(bg, 0, 0, W, H);
@@ -2485,7 +2528,7 @@ namespace TerraClone
 
         void DrawHills(Graphics g, float parallax, float amp, float baseOff, Color col)
         {
-            int W = ClientSize.Width, H = ClientSize.Height;
+            int W = LogicalW, H = LogicalH;
             float anchorWorldY = 1680f;
             float baseY = (anchorWorldY - camY) * parallax + H * 0.58f + baseOff;
 
@@ -2585,7 +2628,7 @@ namespace TerraClone
 
         void DrawHUD(Graphics g, float light)
         {
-            int W = ClientSize.Width, H = ClientSize.Height;
+            int W = LogicalW, H = LogicalH;
 
             int hpNow = Math.Max(0, playerHP);
             int bx = 16, by = 32, bw = 220, bh = 20;
